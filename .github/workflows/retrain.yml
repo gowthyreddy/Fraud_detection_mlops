@@ -1,0 +1,70 @@
+# Automated retrain -> gate -> deploy. Fire it three ways:
+#   - manually (workflow_dispatch)
+#   - monthly cron (scheduled policy)
+#   - repository_dispatch type "retrain" (a monitor can POST this via the
+#     GitHub API - that is the drift/AUC-triggered path)
+# Images are tagged with the run number; rollback = point the Lambda at the
+# previous tag:
+#   aws lambda update-function-code --function-name fraud-serve \
+#     --image-uri <account>.dkr.ecr.us-east-1.amazonaws.com/fraud-serve:<prev-run>
+name: retrain
+on:
+  workflow_dispatch:
+  repository_dispatch:
+    types: [retrain]
+  schedule:
+    - cron: "0 6 1 * *"  # monthly
+
+env:
+  AWS_REGION: us-east-1
+  ECR_REPO: fraud-serve
+  FUNC: fraud-serve
+
+jobs:
+  retrain-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -U pip && pip install -e .
+
+      # trains on BAF (public download), asserts ONNX parity, logs + registers
+      # to the job-local MLflow registry, prints eval AUC
+      - name: Train + gate
+        run: |
+          python -m fraud.train | tee train.out
+          python - <<'EOF'
+          import re
+          auc = float(re.search(r"month-3 AUC \(via ONNX\) (\d.\d+)", open("train.out").read())[1])
+          assert auc > 0.85, f"gate failed: eval AUC {auc}"
+          print(f"gate passed: {auc}")
+          EOF
+
+      - name: Pull registered model into models/
+        run: python -m fraud.pull_model
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: ecr
+
+      - name: Build, push, deploy
+        run: |
+          IMG=${{ steps.ecr.outputs.registry }}/$ECR_REPO:run-${{ github.run_number }}
+          docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
+            -f infra/Dockerfile -t "$IMG" --push .
+          aws lambda update-function-code --function-name $FUNC --image-uri "$IMG"
+          echo "deployed $IMG"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mlflow-run-${{ github.run_number }}
+          path: |
+            mlruns
+            mlflow.db
+          if-no-files-found: ignore
