@@ -37,5 +37,8 @@ Function does not exist yet. One-time setup:
   aws lambda create-function-url-config --function-name $FUNC --auth-type NONE --region $REGION
   aws lambda add-permission --function-name $FUNC --action lambda:InvokeFunctionUrl \\
     --principal '*' --function-url-auth-type NONE --statement-id public-url --region $REGION
+  # since Oct 2025 function URLs ALSO require plain lambda:InvokeFunction
+  aws lambda add-permission --function-name $FUNC --action lambda:InvokeFunction \\
+    --principal '*' --statement-id public-url-invoke --region $REGION
 EOF
 fi
