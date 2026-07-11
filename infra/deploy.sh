@@ -16,8 +16,9 @@ aws ecr describe-repositories --repository-names $REPO --region "$REGION" >/dev/
 aws ecr get-login-password --region "$REGION" |
   docker login --username AWS --password-stdin "$ACCOUNT.dkr.ecr.$REGION.amazonaws.com"
 
-docker build -f infra/Dockerfile -t "$IMG" .
-docker push "$IMG"
+# Lambda rejects OCI attestation manifests, hence --provenance=false
+docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
+  -f infra/Dockerfile -t "$IMG" --push .
 
 if aws lambda get-function --function-name $FUNC --region "$REGION" >/dev/null 2>&1; then
   aws lambda update-function-code --function-name $FUNC --image-uri "$IMG" --region "$REGION"
