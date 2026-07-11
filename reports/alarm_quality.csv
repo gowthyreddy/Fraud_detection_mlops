@@ -1,0 +1,4 @@
+monitor,alert_weeks,drop_weeks,tp,precision,recall,f1
+feature_alert,18,8,8,0.4444444444444444,1.0,0.6153846153846154
+score_alert,1,8,1,1.0,0.125,0.2222222222222222
+est_auc_alert,0,8,0,,0.0,0.0

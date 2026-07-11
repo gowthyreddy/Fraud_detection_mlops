@@ -17,6 +17,9 @@ dependencies = [
     "uvicorn",
     "mangum",
     "requests",
+    "evidently>=0.7",
+    "nannyml>=0.13",
+    "matplotlib",
 ]
 
 [dependency-groups]
