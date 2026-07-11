@@ -8,6 +8,7 @@ from pathlib import Path
 
 import mlflow
 import numpy as np
+import onnx
 import onnxruntime as ort
 from onnxmltools.convert import convert_xgboost
 from onnxmltools.convert.common.data_types import FloatTensorType
@@ -78,12 +79,15 @@ def main() -> None:
             {"auc_train": auc_train, "auc_eval_month3": auc_eval, "onnx_parity_maxdiff": parity}
         )
 
+        mlflow.onnx.log_model(
+            onnx.load_model_from_string(onnx_bytes),
+            name="model",
+            registered_model_name=MODEL_NAME,
+        )
         with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / "model.onnx").write_bytes(onnx_bytes)
             data.save_mapping(mapping, Path(tmp) / "category_mapping.json")
             (Path(tmp) / "features.json").write_text("\n".join(features))
-            mlflow.log_artifacts(tmp, artifact_path="model")
-        mlflow.register_model(f"runs:/{mlflow.active_run().info.run_id}/model", MODEL_NAME)
+            mlflow.log_artifacts(tmp, artifact_path="preprocessing")
 
         print(f"train AUC {auc_train:.4f} | month-3 AUC (via ONNX) {auc_eval:.4f}")
         print(f"ONNX parity max diff {parity:.2e} | registered as {MODEL_NAME}")
