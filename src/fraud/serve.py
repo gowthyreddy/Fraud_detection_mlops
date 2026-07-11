@@ -46,6 +46,15 @@ def encode_row(row: dict) -> np.ndarray:
     return np.array([vals], dtype=np.float32)
 
 
+@app.get("/")
+def root():
+    return {
+        "service": "fraud-serve",
+        "endpoints": {"health": "GET /health", "predict": "POST /predict", "docs": "GET /docs"},
+        "source": "https://github.com/gowthyreddy/Fraud_detection_mlops",
+    }
+
+
 @app.get("/health")
 def health():
     if not _state:
