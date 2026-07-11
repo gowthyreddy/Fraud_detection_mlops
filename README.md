@@ -5,17 +5,6 @@ chronologically** through it to answer a question most MLOps tutorials skip: *wh
 labels arrive 30 days late, which monitoring signals can you actually trust, and when
 should you retrain?*
 
-**Headline results** (full analysis in [reports/RESULTS.md](reports/RESULTS.md)):
-
-1. **Label-free performance estimation (NannyML CBPE) missed a 3-point AUC decay
-   entirely** — its estimate rose 0.88→0.90 while realized AUC fell 0.87→0.845. Concept
-   drift breaks its core assumption, exactly as theory predicts, now with receipts.
-2. **Feature-drift alarms (PSI) saturated** — 18/18 weeks alerting, precision 0.44 —
-   while prediction-drift fired once, precisely on a real drop week.
-3. **"Drift-triggered" retraining picked the exact same retrain days as a monthly cron**
-   once alarms saturated. Monthly retraining recovered +2.6 AUC pts over a frozen model;
-   a delayed-label AUC trigger got 47% of that with 1 retrain instead of 4.
-
 **Stack**: XGBoost → ONNX Runtime (p95 3.1 ms) · FastAPI · AWS Lambda (container) ·
 MLflow registry · Evidently · NannyML · GitHub Actions (train → gate → ECR → Lambda,
 per-run image tags for rollback)
@@ -36,8 +25,52 @@ months 0-2          months 3-7 (replayed chronologically, day by day)
         (GitHub Actions: train ► AUC gate ► ECR ► Lambda)
 ```
 
-The label mechanism follows Dal Pozzolo et al. (TNNLS 2017); no component ever sees a
-label before its arrival day.
+The two-channel label mechanism follows Dal Pozzolo et al. (TNNLS 2017): each simulated
+day, the top 1% of scores are "investigated" and labeled immediately (catching 17.3% of
+fraud); the other 99% of transactions get their label 30 days later. No monitor or
+retraining decision ever sees a label before its arrival day.
+
+## Findings
+
+**1. Label-free performance estimation misses concept drift entirely.** NannyML CBPE
+(calibrated out-of-sample on month 3, no labels afterward) estimated AUC *rising*
+0.88→0.90 while realized AUC *fell* 0.87→0.845 — zero alerts across 8 real drop weeks.
+CBPE trusts the model's calibrated probabilities, so it tracks covariate shift but is
+structurally blind to concept drift; the model got more confident as it got more wrong.
+
+![monitoring timeline](reports/monitoring_timeline.png)
+
+**2. Feature-drift alarms saturate and carry almost no signal.**
+
+| monitor | alert weeks | precision | recall |
+|---|---|---|---|
+| feature PSI (>0.25) | 18/18 | 0.44 | 1.00 |
+| score PSI (>0.25) | 1 | 1.00 | 0.125 |
+| CBPE estimated-AUC | 0 | — | 0.00 |
+
+BAF's velocity features hit PSI 4–6.5 from week one, so the feature monitor never turns
+off; prediction-distribution drift was the only discriminating real-time signal.
+
+**3. Under continuous drift, "drift-triggered" retraining degenerates to a cron job.**
+Four policies replayed label-timeline-honestly (decisions every 7 days, 30-day cooldown):
+
+| policy | retrains | mean AUC (months 4–7) | drop weeks |
+|---|---|---|---|
+| none (≡ CBPE-triggered: never fired) | 0 | 0.8499 | 10 |
+| monthly scheduled | 4 | **0.8761** | 1 |
+| PSI drift-triggered | 4 | 0.8761 | 1 |
+| delayed-label AUC-triggered | 1 | 0.8622 | 6 |
+
+PSI-triggered retraining picked the **exact same retrain days** as the monthly schedule —
+saturated alarms mean the cooldown sets the cadence, not the monitor. Monthly retraining
+recovered +2.6 AUC pts over the frozen model; the delayed-label trigger got 47% of that
+with a quarter of the retrains, bounded by the 30-day label latency.
+
+![retraining policies](reports/retraining_policies.png)
+
+Retraining runs unattended: `retrain.yml` trains on a fresh runner, gates on eval
+AUC > 0.85 + ONNX parity, pushes a per-run-tagged image to ECR, and updates the Lambda.
+Rollback = repoint the function at the previous tag.
 
 ## Quickstart
 
@@ -45,13 +78,16 @@ label before its arrival day.
 python -m venv .venv            # Python 3.11/3.12 (nannyml requires <3.13)
 .venv\Scripts\activate
 pip install -U pip && pip install -e . --group dev
-pytest -q                       # 15 unit tests, no dataset needed
-python -m fraud.train           # downloads BAF (~500MB, public), trains, registers
+pytest -q                       # unit tests, no dataset needed
+python -m fraud.train           # phase 1: downloads BAF (~500MB, public), trains, registers
+python -m fraud.pull_model      # phase 2: bake registry model into models/
+python -m fraud.replay          # phase 3: chronological replay, two-channel labels
+python -m fraud.monitors        # phase 4: PSI / score drift / CBPE per week
+python -m fraud.evaluate        # phase 5: alarm quality vs realized AUC
+python -m fraud.policies        # phase 6: retraining policy comparison
 ```
 
-Then the pipeline in order: `pull_model` → `replay` → `monitors` → `evaluate` →
-`policies` (see [reports/RESULTS.md](reports/RESULTS.md#reproduce)). Serving:
-`uvicorn fraud.serve:app` + `python -m fraud.loadtest`. AWS deploy:
+Serving: `uvicorn fraud.serve:app` + `python -m fraud.loadtest`. AWS deploy:
 `bash infra/deploy.sh`.
 
 ## Data
@@ -59,7 +95,9 @@ Then the pipeline in order: `pull_model` → `replay` → `monitors` → `evalua
 [Bank Account Fraud (NeurIPS 2022, Feedzai)](https://github.com/feedzai/bank-account-fraud):
 1M account-opening applications over 8 months with engineered temporal drift and ~1%
 fraud rate. Chosen over IEEE-CIS because drift dynamics are documented and intended for
-exactly this kind of temporal evaluation.
+exactly this kind of temporal evaluation. Caveats: BAF is synthetic
+(privacy-preserving), day-of-month is synthesized uniformly (BAF provides only `month`),
+and the 1%/day alert budget + 30-day delay follow literature convention.
 
 ## References
 
