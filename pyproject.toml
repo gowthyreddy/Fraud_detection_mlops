@@ -13,10 +13,14 @@ dependencies = [
     "onnxruntime",
     "mlflow>=2.14",
     "kagglehub",
+    "fastapi",
+    "uvicorn",
+    "mangum",
+    "requests",
 ]
 
 [dependency-groups]
-dev = ["pytest", "ruff"]
+dev = ["pytest", "ruff", "httpx"]
 
 [build-system]
 requires = ["hatchling"]
