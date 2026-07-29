@@ -1,6 +1,6 @@
 {
-  "auc_eval_month3": 0.8848,
-  "image_tag": "run-1",
-  "promoted_at": "2026-07-11",
-  "previous_auc": null
+  "auc_eval_month3": 0.884,
+  "image_tag": "run-2",
+  "promoted_at": "2026-07-29",
+  "previous_auc": 0.8848
 }
