@@ -52,7 +52,7 @@ def onnx_predict(onnx_bytes: bytes, X: np.ndarray) -> np.ndarray:
 
 
 def assert_parity(model: XGBClassifier, onnx_bytes: bytes, X: np.ndarray) -> float:
-    diff = np.abs(model.predict_proba(X)[:, 1] - onnx_predict(onnx_bytes, X)).max()
+    diff = float(np.abs(model.predict_proba(X)[:, 1] - onnx_predict(onnx_bytes, X)).max())
     assert diff < PARITY_TOL, f"ONNX parity failed: max diff {diff:.2e}"
     return diff
 
@@ -92,7 +92,9 @@ def main() -> None:
             mlflow.log_artifacts(tmp, artifact_path="preprocessing")
 
         CHALLENGER_PATH.write_text(
-            json.dumps({"auc_eval_month3": auc_eval, "onnx_parity_maxdiff": parity}, indent=2)
+            json.dumps(
+                {"auc_eval_month3": float(auc_eval), "onnx_parity_maxdiff": parity}, indent=2
+            )
         )
         print(f"train AUC {auc_train:.4f} | month-3 AUC (via ONNX) {auc_eval:.4f}")
         print(f"ONNX parity max diff {parity:.2e} | registered as {MODEL_NAME}")

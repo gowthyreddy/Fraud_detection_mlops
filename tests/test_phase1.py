@@ -1,5 +1,7 @@
 """Smallest checks that fail if Phase 1 logic breaks. No dataset download needed."""
 
+import json
+
 import numpy as np
 import pandas as pd
 
@@ -41,3 +43,4 @@ def test_onnx_parity_on_tiny_model():
     onnx_bytes = train.to_onnx(model, 4)
     diff = train.assert_parity(model, onnx_bytes, X)
     assert diff < train.PARITY_TOL
+    json.dumps({"onnx_parity_maxdiff": diff})  # must survive the gate's metrics write
