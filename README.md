@@ -68,9 +68,12 @@ with a quarter of the retrains, bounded by the 30-day label latency.
 
 ![retraining policies](reports/retraining_policies.png)
 
-Retraining runs unattended: `retrain.yml` trains on a fresh runner, gates on eval
-AUC > 0.85 + ONNX parity, pushes a per-run-tagged image to ECR, and updates the Lambda.
-Rollback = repoint the function at the previous tag.
+Retraining runs unattended: `retrain.yml` trains on a fresh runner, then a
+champion/challenger gate deploys the new model **only if it clears an absolute floor and
+does not regress against the model currently serving** (scored on the same hold-out
+month; the champion's score is tracked in `champion.json` and committed back after a
+successful deploy). Passing models go out as a per-run-tagged ECR image; rollback =
+repoint the function at the previous tag.
 
 ## Quickstart
 

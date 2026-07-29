@@ -3,6 +3,7 @@
 Run: python -m fraud.train
 """
 
+import json
 import tempfile
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from fraud import data
 
 MODEL_NAME = "fraud-xgb"
 PARITY_TOL = 1e-4  # float32 ONNX vs float64 xgboost
+CHALLENGER_PATH = Path(__file__).resolve().parents[2] / "challenger.json"
 
 
 def train_model(X, y) -> XGBClassifier:
@@ -89,6 +91,9 @@ def main() -> None:
             (Path(tmp) / "features.json").write_text("\n".join(features))
             mlflow.log_artifacts(tmp, artifact_path="preprocessing")
 
+        CHALLENGER_PATH.write_text(
+            json.dumps({"auc_eval_month3": auc_eval, "onnx_parity_maxdiff": parity}, indent=2)
+        )
         print(f"train AUC {auc_train:.4f} | month-3 AUC (via ONNX) {auc_eval:.4f}")
         print(f"ONNX parity max diff {parity:.2e} | registered as {MODEL_NAME}")
 

@@ -23,6 +23,8 @@ env:
 jobs:
   retrain-and-deploy:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write  # to record the promoted model in champion.json
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -31,16 +33,14 @@ jobs:
       - run: pip install -U pip && pip install -e .
 
       # trains on BAF (public download), asserts ONNX parity, logs + registers
-      # to the job-local MLflow registry, prints eval AUC
-      - name: Train + gate
-        run: |
-          python -m fraud.train | tee train.out
-          python - <<'EOF'
-          import re
-          auc = float(re.search(r"month-3 AUC \(via ONNX\) (\d.\d+)", open("train.out").read())[1])
-          assert auc > 0.85, f"gate failed: eval AUC {auc}"
-          print(f"gate passed: {auc}")
-          EOF
+      # to the job-local MLflow registry, writes challenger.json
+      - name: Train
+        run: python -m fraud.train
+
+      # blocks the deploy unless the challenger clears the floor AND does not
+      # regress against the model currently serving (champion.json)
+      - name: Champion/challenger gate
+        run: python -m fraud.gate
 
       - name: Pull registered model into models/
         run: python -m fraud.pull_model
@@ -60,6 +60,15 @@ jobs:
             -f infra/Dockerfile -t "$IMG" --push .
           aws lambda update-function-code --function-name $FUNC --image-uri "$IMG"
           echo "deployed $IMG"
+
+      # only reached if the deploy succeeded, so the file always reflects what serves
+      - name: Record promoted model
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add champion.json
+          git diff --staged --quiet || git commit -m "Promote model from run ${{ github.run_number }}"
+          git push
 
       - uses: actions/upload-artifact@v4
         with:
